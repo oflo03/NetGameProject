@@ -2,6 +2,7 @@
 #include "GameData.h"
 #include "Map.h"
 #include "NetworkManager.h"
+#include "NetworkStates.h"
 #include "Sound.h"
 #include "UI.h"
 #include "Weapon.h"
@@ -243,6 +244,7 @@ void PlayState::process_packet(const PacketHeader* packet)
 	case S2C_BOSS: dispatch(&PlayState::OnBoss); break;
 	case S2C_PORTAL: dispatch(&PlayState::OnPortal); break;
 	case S2C_STAGE_LOAD: dispatch(&PlayState::OnStageLoad); break;
+	case S2C_GAME_END: dispatch(&PlayState::OnGameEnd); break;
 	default:
 		break;
 	}
@@ -501,6 +503,13 @@ void PlayState::OnStageLoad(const S2C_STAGE_LOAD_PACKET& packet)
 	hasSnapshot = false;
 	const auto spawn = GameData::PlayerSpawns[stage - 1];
 	camPos = { spawn.x, spawn.y };
+}
+
+void PlayState::OnGameEnd(const S2C_GAME_END_PACKET& packet)
+{
+	if (packet.result != RESULT_CLEAR && packet.result != RESULT_WIPE)
+		return;
+	change_state(new ResultState(packet.result));
 }
 
 void PlayState::SampleInput()

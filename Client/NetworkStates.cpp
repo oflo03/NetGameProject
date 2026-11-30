@@ -366,22 +366,61 @@ void LobbyState::draw()
 
 // ---- ResultState ----
 
-ResultState::ResultState()
+ResultState::ResultState(GameResult result)
+	: result(result), mouseDown((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
 {
-	// [C10] ResultState: 결과 화면 초기화
+	background.Load(backgroundImage);
+	const LONG centerX = (screen.left + screen.right) / 2;
+	const LONG centerY = (screen.top + screen.bottom) / 2;
+	confirmButton = { centerX - 210, centerY + 40, centerX + 210, centerY + 120 };
 }
 
 void ResultState::update()
 {
-	// [C10] update: 결과 화면 갱신
+	SoundManager::getInstance()->update();
+}
+
+void ResultState::on_char(wchar_t ch)
+{
+	if (ch == L'\r')
+		ReturnToLobby();
+}
+
+void ResultState::process_packet(const PacketHeader* packet)
+{
+	// 확인을 기다리는 동안 도착한 최신 대기실 정보를 보관한다.
+	if (packet && packet->type == S2C_ROOM_INFO && packet->size == sizeof(S2C_ROOM_INFO_PACKET))
+		std::memcpy(&roomInfo.emplace(), packet, sizeof(S2C_ROOM_INFO_PACKET));
 }
 
 void ResultState::handle_events()
 {
-	// [C10] handle_events: 확인 시 대기실로 복귀
+	const bool pressed = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+	const bool clicked = pressed && !mouseDown && PtInRect(&confirmButton, mPoint);
+	mouseDown = pressed;
+	if (clicked)
+		ReturnToLobby();
 }
 
 void ResultState::draw()
 {
-	// [C10] draw: 클리어 / 게임오버 결과 표시
+	if (!background.IsNull())
+		background.AlphaBlend(mDC, 0, 0, screen.right, screen.bottom,
+			0, 0, background.GetWidth(), background.GetHeight(), 60);
+	SetBkMode(mDC, TRANSPARENT);
+	const bool cleared = result == RESULT_CLEAR;
+	DrawLine(cleared ? L"GAME CLEAR" : L"GAME OVER", TitleFont(), cleared ? yellow : white,
+		confirmButton.top - 230, 120);
+	DrawButton(confirmButton, L"대기실로", false);
+	DrawLine(L"Enter 확인", TextFont(), gray, confirmButton.bottom + 20, 60);
+	if (!cursor.IsNull())
+		cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
+}
+
+void ResultState::ReturnToLobby()
+{
+	auto* lobby = new LobbyState;
+	if (roomInfo)
+		lobby->process_packet(&*roomInfo);
+	change_state(lobby);
 }

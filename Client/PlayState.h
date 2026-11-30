@@ -53,6 +53,7 @@ private:
 	void OnBoss(const S2C_BOSS_PACKET& packet);
 	void OnPortal(const S2C_PORTAL_PACKET& packet);
 	void OnStageLoad(const S2C_STAGE_LOAD_PACKET& packet);
+	void OnGameEnd(const S2C_GAME_END_PACKET& packet);
 
 	void SampleInput();
 	Vector2D<float> ScreenToWorld(POINT point) const;
