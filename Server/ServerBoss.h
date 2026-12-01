@@ -20,9 +20,10 @@ public:
 	BossPattern pattern = BOSS_IDLE;
 	std::vector<BossPattern> remainingPatterns;	// 뒤에서부터 꺼내는 패턴 순서
 	float patternTime = 0;		// 경과·대기 시간은 초 단위
-	float attackCooldown = 0;
+	float attackCooldown = 0;	// 패턴 A의 다음 조준·발사 시각 (초)
 	bool attackStarted = false;
 	Vector2D<float> attackPos;	// 조준·낙뢰 위치
+	bool initialized = false;	// 첫 틱에 손 위치와 대기 패턴 초기화
 
 	void Update(float deltaTime, World& world);
 };
