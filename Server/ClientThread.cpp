@@ -124,6 +124,8 @@ void HandleStart(Session* s)
 
 void BroadcastRoomInfo()
 {
+	// [S4] BroadcastRoomInfo: 로그인한 모든 세션에 대기실 정보 전송
+	// 게임 종료 후에는 EndGame이 레디·방 상태를 정리한 뒤 호출 (게임 중 나간 사람은 빠지고, 넘겨받은 방장이 들어감)
 	S2C_ROOM_INFO_PACKET packet{};
 	packet.size = sizeof(packet);
 	packet.type = S2C_ROOM_INFO;
@@ -342,16 +344,25 @@ void OnDisconnect(Session* s)
 	{
 		std::lock_guard<std::mutex> lock(room.lock);
 		playerId = s->playerId;
+		state = room.state;
 		if (playerId >= 0) {
 			s->playerId = -1;	// 이제 Broadcast 대상이 아님
-			// [S8] 게임 중 이탈 기록(leftPlayers)과 S2C_PLAYER_LEFT 알림은 12/1 작업
+			if (state == ROOM_IN_GAME)
+				room.leftPlayers.push_back((UINT8)playerId);	// 게임 로직 스레드의 RemoveLeftPlayers가 꺼냄
 			if (room.hostId == playerId)
 				PassHost();
 		}
-		state = room.state;
 	}
 	if (playerId >= 0 && state == ROOM_LOBBY)
 		BroadcastRoomInfo();	// 남은 사람에게 나간 사람·새 방장 알림
+	else if (playerId >= 0) {
+		// 게임 중에는 이탈만 알리고, 새 방장은 게임이 끝날 때 EndGame의 대기실 정보로 알림
+		S2C_PLAYER_LEFT_PACKET packet{};
+		packet.size = sizeof(packet);
+		packet.type = S2C_PLAYER_LEFT;
+		packet.playerId = (UINT8)playerId;
+		Broadcast(&packet, sizeof(packet));
+	}
 	printf("접속 종료 (슬롯 %d, 플레이어 %d)\n", int(s - room.sessions), playerId);
 	ReleaseSession(s);
 }
