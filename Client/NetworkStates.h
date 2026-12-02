@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "Framework.h"
 #include "Protocol.h"
+#include <optional>
 #include <string>
 
 // 네트워크 화면: 메뉴 ONLINE → ConnectState → LoginState → LobbyState → PlayState
@@ -65,10 +66,18 @@ public:
 class ResultState : public GameState
 {
 private:
-	GameResult result = RESULT_WIPE;
+	GameResult result;
+	CImage background;
+	RECT confirmButton{};
+	std::optional<S2C_ROOM_INFO_PACKET> roomInfo;
+	bool mouseDown;
+
+	void ReturnToLobby();
 public:
-	ResultState();
+	explicit ResultState(GameResult result);
 	void update() override;
+	void on_char(wchar_t ch) override;
+	void process_packet(const PacketHeader* packet) override;
 	void handle_events() override;
 	void draw() override;
 };
