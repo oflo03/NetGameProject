@@ -23,6 +23,7 @@ struct ServerDrop
 // 게임 로직 스레드만 접근하는 월드
 class World
 {
+	friend class ServerBoss;	// 보스 광역 공격도 월드의 플레이어를 판정한다.
 private:
 	std::array<ServerPlayer, MAX_PLAYERS> players{};	// 인덱스는 playerId
 	std::vector<std::unique_ptr<ServerEnemy>> enemies;

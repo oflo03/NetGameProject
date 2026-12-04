@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstdint>
 #include <vector>
 #include "Protocol.h"
 #include "Vector2D.h"
@@ -20,8 +21,9 @@ public:
 	BossPattern pattern = BOSS_IDLE;
 	std::vector<BossPattern> remainingPatterns;	// 뒤에서부터 꺼내는 패턴 순서
 	float patternTime = 0;		// 경과·대기 시간은 초 단위
-	float attackCooldown = 0;	// 패턴 A의 다음 조준·발사 시각 (초)
+	float attackCooldown = 0;	// 패턴 A·C·D의 다음 조준·발사 시각 (초)
 	bool attackStarted = false;
+	std::uint8_t attackHand = 1;	// 패턴 C는 원작처럼 오른손부터 교대
 	Vector2D<float> attackPos;	// 조준·낙뢰 위치
 	bool initialized = false;	// 첫 틱에 손 위치와 대기 패턴 초기화
 
