@@ -318,9 +318,14 @@ void Broadcast(const void* packet, int size)
 	}
 }
 
+// 받지 않는 클라이언트(멈춤, 신호 없이 끊김)의 송신 큐 상한 (64KB)
+// 게임 중 서버→클라이언트는 초당 약 5~20KB라서 소켓 버퍼가 찬 뒤 수 초~십여 초 분량
+constexpr size_t MAX_SEND_QUEUE = MAX_PACKET_SIZE * 16;
+
 void FlushSend(Session* s)
 {
 	// [S7] FlushSend: sendLock을 잡고 sendQueue를 send, 보낸 만큼 앞에서 지움 (WSAEWOULDBLOCK이면 다음 루프에), 오류면 connected = false
+	// 다 못 보내고 남은 양이 MAX_SEND_QUEUE를 넘으면 connected = false (큐가 끝없이 커지지 않게)
 	std::lock_guard<std::mutex> lock(s->sendLock);
 	int sentTotal = 0;
 	while (sentTotal < (int)s->sendQueue.size()) {
@@ -333,6 +338,10 @@ void FlushSend(Session* s)
 		sentTotal += sent;
 	}
 	s->sendQueue.erase(s->sendQueue.begin(), s->sendQueue.begin() + sentTotal);
+	if (s->sendQueue.size() > MAX_SEND_QUEUE) {
+		printf("송신 큐 상한 초과 (슬롯 %d, %zu바이트)\n", int(s - room.sessions), s->sendQueue.size());
+		s->connected = false;
+	}
 }
 
 // ---- S8 접속 종료 처리 ----
