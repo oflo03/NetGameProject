@@ -1,5 +1,6 @@
 #include "NetworkManager.h"
 #include <WS2tcpip.h>
+#include <mstcpip.h>
 #include "Framework.h"
 #include "Scenes.h"
 #include <algorithm>
@@ -50,6 +51,12 @@ bool NetworkManager::Connect(const char* serverIp)
 	BOOL noDelay = TRUE;	// 작은 패킷을 모아 두지 않고 바로 보냄 (Nagle 끔)
 	ioctlsocket(sock, FIONBIO, &nonBlocking);
 	setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&noDelay, sizeof(noDelay));
+	// 서버가 신호 없이 사라져도(랜선·Wi-Fi 끊김, 절전) 몇 초 안에 recv/send 오류가 나서 OnDisconnected로 가게 한다
+	DWORD maxRetransmitSeconds = 5;	// 게임 중: 33ms마다 보내는 입력이 5초 동안 확인 응답을 못 받으면 끊김
+	tcp_keepalive keepAlive{ 1, 3000, 1000 };	// 대기실처럼 조용할 때: 3초 동안 오간 게 없으면 1초 간격으로 확인
+	DWORD returned = 0;
+	setsockopt(sock, IPPROTO_TCP, TCP_MAXRT, (const char*)&maxRetransmitSeconds, sizeof(maxRetransmitSeconds));
+	WSAIoctl(sock, SIO_KEEPALIVE_VALS, &keepAlive, sizeof(keepAlive), nullptr, 0, &returned, nullptr, nullptr);
 
 	if (connect(sock, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK) {
 		closesocket(sock);
@@ -179,8 +186,9 @@ void NetworkManager::Disconnect()
 void NetworkManager::OnDisconnected()
 {
 	// 서버가 끊으면 화면을 모두 지우고 타이틀(메뉴)로
-	// GameTick의 송수신 단계에서만 불려서 화면 함수 안에서 그 화면이 지워지는 일은 없다
-	// [C11] 게임 중 서버 끊김 처리는 12/4 작업
+	// GameTick의 송수신 단계(ProcessPackets, FlushSend)에서만 불려서 화면 함수 안에서 그 화면이 지워지는 일은 없다
+	// 게임 중(PlayState·ResultState)도 같다: 서버 종료·강제 종료는 recv 0·오류로, 신호 없이 사라진 서버는
+	// Connect의 TCP_MAXRT·keepalive 설정으로 몇 초 안에 오류가 나서 여기로 온다
 	end_game();
 	start_game(new MenuState);
 }
