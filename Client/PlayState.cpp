@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstring>
 #include <unordered_set>
+#include <variant>
 
 namespace {
 	constexpr UINT8 actionMask = KEY_ROLL | KEY_WEAPON_PREV | KEY_WEAPON_NEXT;
@@ -53,6 +54,8 @@ void PlayState::update()
 	if (!hasSnapshot)
 		return;
 
+	bossView.interpolation = alpha;
+	bossView.update();
 	for (int i = 0; i < MAX_PLAYERS; ++i) {
 		auto& view = playerViews[i];
 		if (!view.snapshot.used)
@@ -128,30 +131,28 @@ void PlayState::draw()
 
 	struct DrawEntry {
 		float y;
-		PlayerView* player;
-		EnemyView* enemy;
+		std::variant<PlayerView*, EnemyView*, BossView*> view;
 	};
 	std::vector<DrawEntry> visible;
-	visible.reserve(MAX_PLAYERS + enemyViews.size());
+	visible.reserve(MAX_PLAYERS + enemyViews.size() + 1);
+	const auto& bossPos = bossView.renderPosition;
+	if (bossView.snapshot.active && IsEffectPosition(bossPos.x, bossPos.y))
+		visible.push_back({ bossPos.y, &bossView });
 	for (auto& view : playerViews) {
 		const auto& pos = view.renderPosition;
 		if (view.snapshot.used && IsEffectPosition(pos.x, pos.y))
-			visible.push_back({ pos.y, &view, nullptr });
+			visible.push_back({ pos.y, &view });
 	}
 	for (auto& [id, view] : enemyViews) {
 		const auto& pos = view.renderPosition;
 		if (view.hasType && IsEffectPosition(pos.x, pos.y))
-			visible.push_back({ pos.y, nullptr, &view });
+			visible.push_back({ pos.y, &view });
 	}
 	std::stable_sort(visible.begin(), visible.end(), [](const DrawEntry& a, const DrawEntry& b) {
 		return a.y < b.y;
 	});
-	for (const auto& entry : visible) {
-		if (entry.player)
-			entry.player->draw(worldDC);
-		else
-			entry.enemy->draw(worldDC);
-	}
+	for (const auto& entry : visible)
+		std::visit([worldDC](auto* view) { view->draw(worldDC); }, entry.view);
 	for (auto& bullet : bulletViews)
 		bullet.second.draw(worldDC);
 	for (auto& effect : effects)
@@ -309,8 +310,12 @@ void PlayState::OnSnapshot(const S2C_SNAPSHOT_PACKET& packet)
 	}
 	if (!packet.boss.active)
 		bossView = {};
-	else
+	else {
+		const auto& previous = bossView.hasPosition ? bossView.snapshot : packet.boss;
+		for (int i = 0; i < 2; ++i)
+			bossView.previousHands[i] = { previous.handX[i], previous.handY[i] };
 		move(bossView, packet.boss.x, packet.boss.y);
+	}
 	bossView.snapshot = packet.boss;
 	snapshotTick = packet.tick;
 	snapshotReceivedAt = GetTickCount64();
@@ -475,7 +480,8 @@ void PlayState::OnEffect(const S2C_EFFECT_PACKET& packet)
 
 void PlayState::OnBoss(const S2C_BOSS_PACKET& packet)
 {
-	// [C6] OnBoss: 보스 패턴 연출
+	if (packet.pattern <= BOSS_DEAD)
+		bossView.pattern = packet.pattern;
 }
 
 void PlayState::OnPortal(const S2C_PORTAL_PACKET& packet)
