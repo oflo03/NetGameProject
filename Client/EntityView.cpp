@@ -125,6 +125,21 @@ namespace {
 			items[DROCKET].Load(L"resources/drop_rocket.png");
 		}
 	};
+
+	struct BossSprites
+	{
+		Animation body{};
+		Animation hands[2]{};
+		CImage shadow;
+
+		BossSprites()
+		{
+			LoadAnimation(body, L"resources/boss_body.png", 5, 0);
+			LoadAnimation(hands[0], L"resources/boss_lefthand.png", 5, 0);
+			LoadAnimation(hands[1], L"resources/boss_righthand.png", 5, 0);
+			shadow.Load(L"resources/shadow.png");
+		}
+	};
 }
 
 Vector2D<float> EntityView::Interpolate(float alpha) const
@@ -297,12 +312,48 @@ void EnemyView::draw(HDC dc)
 
 void BossView::update()
 {
-	// [C5] update: 보스 애니메이션 갱신
+	if (!snapshot.active || !hasPosition)
+		return;
+
+	renderPosition = Interpolate(interpolation);
+	for (int i = 0; i < 2; ++i) {
+		const Vector2D<float> currentHand(snapshot.handX[i], snapshot.handY[i]);
+		renderHands[i] = previousHands[i] * (1.0f - interpolation) + currentHand * interpolation;
+	}
+
+	// 원작 시트의 대기·패턴 A~D·소환·사망 자세
+	constexpr int poses[] = { 0, 2, 1, 0, 3, 3, 4 };
+	bodyFrame = poses[snapshot.hp == 0 ? BOSS_DEAD : pattern];
 }
 
 void BossView::draw(HDC dc)
 {
-	// [C9] draw: 보스 본체와 손 그리기
+	if (!snapshot.active || !hasPosition)
+		return;
+	static const BossSprites sprites;
+	const auto drawPart = [dc](const Animation& animation, const Vector2D<float>& position, int pose) {
+		if (animation.resource.IsNull() || !(position.x >= -PTS && position.x <= (MapWidth + 1) * PTS &&
+			position.y >= -PTS && position.y <= (MapHeight + 1) * PTS))
+			return;
+		const int width = animation.size.right;
+		const int height = animation.size.bottom;
+		animation.resource.Draw(dc, static_cast<int>(position.x) - width, static_cast<int>(position.y) - height,
+			width * 2, height * 2, pose * width, 0, width, height);
+	};
+
+	if (!sprites.shadow.IsNull()) {
+		const int shadowWidth = sprites.shadow.GetWidth();
+		const int shadowHeight = sprites.shadow.GetHeight();
+		sprites.shadow.Draw(dc, static_cast<int>(renderPosition.x) - shadowWidth * 2,
+			static_cast<int>(GameData::BossSpawn.y) + sprites.body.size.bottom - 2 - shadowHeight * 2,
+			shadowWidth * 4, shadowHeight * 4);
+	}
+	drawPart(sprites.body, renderPosition, bodyFrame);
+	for (int i = 0; i < 2; ++i) {
+		const auto& hand = sprites.hands[i];
+		const int handPose = bodyFrame == 4 ? 4 : snapshot.handType[i];
+		drawPart(hand, renderHands[i], handPose < hand.frame ? handPose : 0);
+	}
 }
 
 void BulletView::update()

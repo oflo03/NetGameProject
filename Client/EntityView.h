@@ -62,6 +62,12 @@ class BossView : public EntityView
 	friend class PlayState;
 private:
 	BossSnap snapshot{};
+	BossPattern pattern = BOSS_IDLE;
+	Vector2D<float> previousHands[2]{};
+	Vector2D<float> renderHands[2]{};
+	Vector2D<float> renderPosition{};
+	float interpolation = 1.0f;
+	int bodyFrame = 0;
 
 public:
 	void update();
