@@ -7,6 +7,9 @@
 
 // 네트워크 화면: 메뉴 ONLINE → ConnectState → LoginState → LobbyState → PlayState
 
+// 연결을 끊고 메뉴로 (현재 화면이 지워지므로 호출 뒤 멤버를 건드리지 않는다)
+void BackToMenu();
+
 class ConnectState : public GameState
 {
 private:

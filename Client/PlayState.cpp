@@ -3,6 +3,7 @@
 #include "Map.h"
 #include "NetworkManager.h"
 #include "NetworkStates.h"
+#include "Scenes.h"
 #include "Sound.h"
 #include "UI.h"
 #include "Weapon.h"
@@ -24,6 +25,20 @@ namespace {
 	{
 		return x >= -PTS && x <= worldWidth + PTS && y >= -PTS && y <= worldHeight + PTS;
 	}
+
+	// 화면 가로 가운데 한 줄 (밝은 맵 위에서도 보이게 그림자)
+	void DrawMessage(const wchar_t* text, LONG top)
+	{
+		static const HFONT font = MakeFont(40, L"dalmoori");
+		SelectObject(mDC, font);
+		SetBkMode(mDC, TRANSPARENT);
+		RECT rect{ screen.left + 2, top + 2, screen.right + 2, top + 62 };
+		SetTextColor(mDC, RGB(0, 0, 0));
+		DrawText(mDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		OffsetRect(&rect, -2, -2);
+		SetTextColor(mDC, RGB(255, 255, 255));
+		DrawText(mDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
 }
 
 PlayState::PlayState(int localPlayerId, const S2C_ROOM_INFO_PACKET& roomInfo)
@@ -32,6 +47,13 @@ PlayState::PlayState(int localPlayerId, const S2C_ROOM_INFO_PACKET& roomInfo)
 	if (MapManager::getInstance()->LoadTileMap(1, false))
 		stage = 1;
 	camPos = { worldWidth / 2.0f, worldHeight / 2.0f };
+	SoundManager::getInstance()->play(MainState);
+}
+
+PlayState::~PlayState()
+{
+	SoundManager::getInstance()->stop(MainState);
+	SoundManager::getInstance()->stop(BOSS);
 }
 
 void PlayState::update()
@@ -75,6 +97,8 @@ void PlayState::update()
 		if (bossIntroTime >= bossIntroDuration)
 			bossIntroTime = -1.0f;
 	}
+	if (bossDeathTime >= 0.0f)
+		bossDeathTime += static_cast<float>(frame_time);
 	UpdateCamera();
 }
 
@@ -94,8 +118,8 @@ void PlayState::UpdateCamera()
 	}
 	if (target)
 		camPos = target->renderPosition;
-	if (bossIntroTime >= 0.0f && bossView.snapshot.active) {
-		const float ramp = (std::min)(bossIntroTime, bossIntroDuration - bossIntroTime);
+	if ((bossIntroTime >= 0.0f || bossDeathTime >= 0.0f) && bossView.snapshot.active) {
+		const float ramp = bossDeathTime >= 0.0f ? bossDeathTime : (std::min)(bossIntroTime, bossIntroDuration - bossIntroTime);
 		const float t = std::clamp(ramp / bossIntroPanSeconds, 0.0f, 1.0f);
 		const float blend = t * t * (3.0f - 2.0f * t);
 		const auto spawn = GameData::PlayerSpawns[3];
@@ -114,6 +138,17 @@ void PlayState::handle_events()
 		SampleInput();
 	}
 	SendInput();
+}
+
+void PlayState::on_char(wchar_t ch)
+{
+	// Esc로 나가기 확인을 열고 닫고, 열린 동안 Enter를 누르면 나간다 (게임은 멈추지 않음)
+	if (ch == VK_ESCAPE) {
+		GetAsyncKeyState(VK_ESCAPE);	// 다음 화면이 이 Esc를 뒤늦게 읽지 않게 비운다
+		confirmLeave = !confirmLeave;
+	}
+	else if (ch == L'\r' && confirmLeave)
+		BackToMenu();	// 이 화면은 지워진다
 }
 
 void PlayState::draw()
@@ -211,15 +246,29 @@ void PlayState::draw()
 			bossIntroArt.AlphaBlend(mDC, x, y, width, artHeight, 0, 0,
 				bossIntroArt.GetWidth(), bossIntroArt.GetHeight(), static_cast<BYTE>(fade * 255));
 		}
-		return;
+	} else if (bossDeathTime >= 0.0f) {
+		// 원작 BossDieScene의 위아래 검은 띠와 대사
+		const auto black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+		const LONG bar = std::lround(200 * (std::min)(bossDeathTime / 0.3f, 1.0f));
+		const RECT top{ screen.left, screen.top, screen.right, screen.top + bar };
+		const RECT bottom{ screen.left, screen.bottom - bar, screen.right, screen.bottom };
+		FillRect(mDC, &top, black);
+		FillRect(mDC, &bottom, black);
+		if (bossDeathTime >= 0.5f)
+			DrawMessage(L"크윽..! 오늘은 이쯤에서 물러나주지...", screen.bottom - 130);
+	} else {
+		if (localPlayerId >= 0 && localPlayerId < MAX_PLAYERS)
+			UI::getInstance()->draw(mDC, playerViews[localPlayerId].snapshot, bossView.snapshot);
+		else if (bossView.snapshot.active)
+			UI::getInstance()->draw(mDC, PlayerSnap{}, bossView.snapshot);
+		if (PtInRect(&screen, mPoint) && !cursor.IsNull())
+			cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
 	}
 
-	if (localPlayerId >= 0 && localPlayerId < MAX_PLAYERS)
-		UI::getInstance()->draw(mDC, playerViews[localPlayerId].snapshot, bossView.snapshot);
-	else if (bossView.snapshot.active)
-		UI::getInstance()->draw(mDC, PlayerSnap{}, bossView.snapshot);
-	if (PtInRect(&screen, mPoint) && !cursor.IsNull())
-		cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
+	if (GetTickCount64() < noticeUntil)
+		DrawMessage(notice.c_str(), screen.top + 100);
+	if (confirmLeave)
+		DrawMessage(L"게임에서 나갈까요?   Enter 나가기   Esc 계속하기", (screen.top + screen.bottom) / 2 - 200);
 }
 
 void PlayState::process_packet(const PacketHeader* packet)
@@ -282,6 +331,7 @@ void PlayState::process_packet(const PacketHeader* packet)
 	case S2C_PORTAL: dispatch(&PlayState::OnPortal); break;
 	case S2C_STAGE_LOAD: dispatch(&PlayState::OnStageLoad); break;
 	case S2C_GAME_END: dispatch(&PlayState::OnGameEnd); break;
+	case S2C_PLAYER_LEFT: dispatch(&PlayState::OnPlayerLeft); break;
 	default:
 		break;
 	}
@@ -516,8 +566,15 @@ void PlayState::OnEffect(const S2C_EFFECT_PACKET& packet)
 
 void PlayState::OnBoss(const S2C_BOSS_PACKET& packet)
 {
-	if (packet.pattern <= BOSS_DEAD)
-		bossView.pattern = packet.pattern;
+	if (packet.pattern > BOSS_DEAD)
+		return;
+	bossView.pattern = packet.pattern;
+	if (packet.pattern == BOSS_DEAD && bossDeathTime < 0.0f) {
+		// 원작 BossDieScene: 보스 음악을 끄고 보스를 비춘다
+		bossDeathTime = 0.0f;
+		SoundManager::getInstance()->stop(BOSS);
+		AddEffect(BOSSHIT, bossView.currentPosition);
+	}
 }
 
 void PlayState::OnPortal(const S2C_PORTAL_PACKET& packet)
@@ -546,9 +603,12 @@ void PlayState::OnStageLoad(const S2C_STAGE_LOAD_PACKET& packet)
 	const auto spawn = GameData::PlayerSpawns[stage - 1];
 	camPos = { spawn.x, spawn.y };
 	bossIntroTime = stage == 4 ? 0.0f : -1.0f;
+	bossDeathTime = -1.0f;
 	if (stage == 4) {
 		if (bossIntroArt.IsNull())
 			bossIntroArt.Load(L"resources/cutScene.png");
+		SoundManager::getInstance()->stop(MainState);
+		SoundManager::getInstance()->play(BOSS);
 		SoundManager::getInstance()->play(BOSSSCENE);
 	}
 }
@@ -558,6 +618,15 @@ void PlayState::OnGameEnd(const S2C_GAME_END_PACKET& packet)
 	if (packet.result != RESULT_CLEAR && packet.result != RESULT_WIPE)
 		return;
 	change_state(new ResultState(packet.result));
+}
+
+void PlayState::OnPlayerLeft(const S2C_PLAYER_LEFT_PACKET& packet)
+{
+	// 캐릭터는 다음 스냅샷에서 사라지므로 안내만 띄운다
+	if (packet.playerId >= MAX_PLAYERS || !roomInfo.members[packet.playerId].used)
+		return;
+	notice = std::wstring(roomInfo.members[packet.playerId].name) + L" 님이 나갔습니다";
+	noticeUntil = GetTickCount64() + 3000;
 }
 
 void PlayState::SampleInput()
