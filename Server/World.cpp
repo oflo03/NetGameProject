@@ -122,17 +122,21 @@ void World::Tick(float deltaTime)
 	if (CheckGameEnd())
 		return;
 	++tick;
-	UpdatePlayers(deltaTime);
-	UpdateBullets(deltaTime);
-	ResolveCollisions();
-	for (auto& player : players)
-		if (player.used && player.swordPending && player.swordTime <= 0)
-			SwordSlash(player);
-	// [S10] 벽에 막힌 최종 위치에서 발사하고 다음 틱부터 총알을 이동한다.
-	for (auto& player : players)
-		if (player.used && player.attackRequested)
-			player.TryFire(*this);
-	UpdateEnemies(deltaTime);
+	// 보스 처치 후에는 전투를 멈추고 사망 연출과 스냅샷만 진행한다.
+	if (!boss || boss->hp > 0) {
+		UpdatePlayers(deltaTime);
+		UpdateBullets(deltaTime);
+		ResolveCollisions();
+		for (auto& player : players)
+			if (player.used && player.swordPending && player.swordTime <= 0)
+				SwordSlash(player);
+		// [S10] 벽에 막힌 최종 위치에서 발사하고 다음 틱부터 총알을 이동한다.
+		for (auto& player : players)
+			if (player.used && player.attackRequested)
+				player.TryFire(*this);
+		if (!boss || boss->hp > 0)
+			UpdateEnemies(deltaTime);
+	}
 	if (boss && boss->active)
 		boss->Update(deltaTime, *this);
 	UpdateStage();
@@ -641,12 +645,21 @@ void World::FinishEnemyDeath(ServerEnemy& enemy)
 
 void World::SpawnWave()
 {
-	// [S12] World::SpawnWave: 같은 웨이브를 중복 생성하지 않는다.
-	if (stage < 1 || stage > 3 || phase < 1 || phase > 3 ||
-		(spawnedStage == stage && spawnedPhase == phase))
-		return;
+	// [S12] World::SpawnWave: 일반 웨이브와 보스 소환을 한 번씩 생성한다.
+	std::span<const GameData::EnemySpawn> wave;
+	if (stage == 4) {
+		if (!boss || !boss->active || boss->hp <= 0 || boss->pattern != BOSS_SUMMON || boss->attackStarted)
+			return;
+		// 정원 부족으로 건너뛴 경우에도 이번 소환은 다시 시도하지 않는다.
+		boss->attackStarted = true;
+		wave = GameData::BossSummons;
+	} else {
+		if (stage < 1 || stage > 3 || phase < 1 || phase > 3 ||
+			(spawnedStage == stage && spawnedPhase == phase))
+			return;
+		wave = GameData::StageWaves[stage - 1][phase - 1];
+	}
 	std::erase_if(enemies, [](const auto& enemy) { return !enemy->active; });
-	const auto wave = GameData::StageWaves[stage - 1][phase - 1];
 	const auto activeCount = std::count_if(enemies.begin(), enemies.end(), [](const auto& enemy) { return enemy->active; });
 	if (activeCount + wave.size() > MAX_ENEMIES)
 		return;
@@ -685,8 +698,10 @@ void World::SpawnWave()
 		packet.y = spawn.position.y;
 		PushEvent(&packet, sizeof(packet));
 	}
-	spawnedStage = stage;
-	spawnedPhase = phase;
+	if (stage != 4) {
+		spawnedStage = stage;
+		spawnedPhase = phase;
+	}
 }
 
 void World::UpdateStage()
@@ -837,7 +852,8 @@ bool World::CheckGameEnd()
 	const bool hasSurvivor = std::any_of(players.begin(), players.end(), [](const auto& player) {
 		return player.used && player.hp > 0;
 	});
-	const bool cleared = stage == 4 && boss && boss->hp <= 0;
+	// 사망 FSM이 끝나 보스가 비활성화된 뒤 클리어한다.
+	const bool cleared = stage == 4 && boss && boss->hp <= 0 && !boss->active;
 	if (hasSurvivor && !cleared)
 		return false;
 	finished = true;

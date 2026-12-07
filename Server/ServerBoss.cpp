@@ -1,17 +1,16 @@
 #include "ServerBoss.h"
 #include "World.h"
 #include "GameData.h"
+#include "ServerEnemy.h"
+#include "Bullet.h"
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 void ServerBoss::Update(float deltaTime, World& world)
 {
-	// [S11] ServerBoss::Update: 대기와 패턴 A~D를 초 단위 FSM으로 실행한다.
-	if (!active || hp <= 0 || !std::isfinite(deltaTime) || deltaTime <= 0)
-		return;
-	const auto* target = world.FindNearestPlayer(pos);
-	targetPlayerId = target ? target->playerId : -1;
-	if (!target)
+	// [S11] ServerBoss::Update: 대기, 패턴 A~D, 소환, 사망을 실행한다.
+	if (!active || !std::isfinite(deltaTime) || deltaTime <= 0)
 		return;
 
 	constexpr float originalTick = 1.0f / GameData::OriginalUpdatesPerSecond;
@@ -30,6 +29,8 @@ void ServerBoss::Update(float deltaTime, World& world)
 	constexpr std::uint8_t lightningEffect = 13;	// PATTERNB
 	constexpr std::uint8_t patternCEffect = 14;	// PATTERNC
 	constexpr std::uint8_t warningEffect = 15;		// PATTERND
+	constexpr std::uint8_t teleportEffect = 18;	// TELEPORT
+	constexpr float teleportSeconds = 1 / 4.0f;	// 원작 텔레포트 재생 시간
 
 	auto effect = [&](std::uint8_t type, Vector2D<float> effectPos) {
 		S2C_EFFECT_PACKET packet{};
@@ -57,6 +58,8 @@ void ServerBoss::Update(float deltaTime, World& world)
 			handType = { 2, 2 };
 		else if (next == BOSS_D)
 			handType = { 1, 2 };
+		else if (next == BOSS_DEAD)
+			handType = { 4, 4 };
 		else
 			handType = { 1, 0 };
 		S2C_BOSS_PACKET packet{};
@@ -64,11 +67,50 @@ void ServerBoss::Update(float deltaTime, World& world)
 		packet.type = S2C_BOSS;
 		packet.pattern = next;
 		world.PushEvent(&packet, sizeof(packet));
+		if (next == BOSS_DEAD) {
+			targetPlayerId = -1;
+			remainingPatterns.clear();
+			// 사망 연출 중에는 남은 잡몹과 탄환이 플레이어를 공격하지 않는다.
+			for (const auto& enemy : world.enemies)
+				if (enemy->active && !enemy->deathNotified) {
+					S2C_ENEMY_DEAD_PACKET dead{};
+					dead.size = sizeof(dead);
+					dead.type = S2C_ENEMY_DEAD;
+					dead.id = enemy->id;
+					world.PushEvent(&dead, sizeof(dead));
+				}
+			world.enemies.clear();
+			for (const auto& bullet : world.bullets)
+				if (bullet->active) {
+					S2C_BULLET_REMOVE_PACKET removed{};
+					removed.size = sizeof(removed);
+					removed.type = S2C_BULLET_REMOVE;
+					removed.id = bullet->id;
+					removed.x = bullet->pos.x;
+					removed.y = bullet->pos.y;
+					world.PushEvent(&removed, sizeof(removed));
+				}
+			world.bullets.clear();
+			for (auto& player : world.players) {
+				if (player.used && player.hp > 0)
+					player.state = GameData::PLAYER_IDLE;
+				player.attackRequested = player.interactRequested = player.swordPending = false;
+				player.rollTime = player.swordTime = 0;
+			}
+		}
 	};
 	if (!initialized) {
 		initialized = true;
-		enter(BOSS_IDLE);
+		if (remainingPatterns.empty())
+			remainingPatterns = { BOSS_D, BOSS_C, BOSS_B, BOSS_A };
+		enter(hp <= 0 ? BOSS_DEAD : BOSS_IDLE);
 	}
+	if (hp <= 0 && pattern != BOSS_DEAD)
+		enter(BOSS_DEAD);
+	const auto* target = world.FindNearestPlayer(pos);
+	targetPlayerId = pattern != BOSS_DEAD && target ? target->playerId : -1;
+	if (pattern != BOSS_DEAD && !target)
+		return;
 
 	// 상태 경계를 넘은 시간도 다음 상태에 적용한다.
 	float remainingTime = deltaTime;
@@ -78,8 +120,10 @@ void ServerBoss::Update(float deltaTime, World& world)
 		case BOSS_IDLE: duration = idleSeconds; break;
 		case BOSS_A:
 		case BOSS_C:
-		case BOSS_D: duration = patternSeconds; break;
+		case BOSS_D:
+		case BOSS_SUMMON: duration = patternSeconds; break;
 		case BOSS_B: duration = patternBSeconds; break;
+		case BOSS_DEAD: duration = idleSeconds + teleportSeconds; break;
 		default: return;
 		}
 		const float step = std::min(remainingTime, duration - patternTime);
@@ -88,12 +132,19 @@ void ServerBoss::Update(float deltaTime, World& world)
 		remainingTime -= step;
 
 		switch (pattern) {
-		case BOSS_IDLE: {
+		case BOSS_IDLE:
+		case BOSS_DEAD: {
 			// 원작 sin(dirX) / 2, dirX += 0.05의 초당 이동량을 적분한다.
-			const float rise = 10 * (std::cos(0.01f + 5 * previousTime) - std::cos(0.01f + 5 * patternTime));
+			const float before = std::min(previousTime, idleSeconds);
+			const float after = std::min(patternTime, idleSeconds);
+			const float rise = 10 * (std::cos(0.01f + 5 * before) - std::cos(0.01f + 5 * after));
 			pos.y += rise;
 			for (auto& hand : handPos)
 				hand.y += rise;
+			if (pattern == BOSS_DEAD && !attackStarted && patternTime >= idleSeconds) {
+				effect(teleportEffect, pos);
+				attackStarted = true;
+			}
 			break;
 		}
 		case BOSS_A: {
@@ -192,16 +243,31 @@ void ServerBoss::Update(float deltaTime, World& world)
 			}
 			break;
 		}
+		case BOSS_SUMMON:
+			if (!attackStarted && patternTime >= 50 * originalTick)
+				world.SpawnWave();
+			break;
 		}
 		if (patternTime >= duration) {
-			if (pattern == BOSS_IDLE) {
+			if (pattern == BOSS_DEAD) {
+				active = false;
+				return;
+			} else if (pattern == BOSS_IDLE) {
 				if (remainingPatterns.empty())
+					enter(BOSS_SUMMON);
+				else {
+					const auto next = remainingPatterns.back();
+					remainingPatterns.pop_back();
+					enter(next);
+				}
+			} else {
+				if (pattern == BOSS_SUMMON) {
 					remainingPatterns = { BOSS_D, BOSS_C, BOSS_B, BOSS_A };
-				const auto next = remainingPatterns.back();
-				remainingPatterns.pop_back();
-				enter(next);
-			} else
+					static thread_local std::mt19937 random(std::random_device{}());
+					std::shuffle(remainingPatterns.begin(), remainingPatterns.end(), random);
+				}
 				enter(BOSS_IDLE);
+			}
 		}
 	}
 }
