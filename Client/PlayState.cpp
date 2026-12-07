@@ -17,6 +17,8 @@ namespace {
 	constexpr UINT8 actionMask = KEY_ROLL | KEY_WEAPON_PREV | KEY_WEAPON_NEXT;
 	constexpr int worldWidth = MapWidth * PTS;
 	constexpr int worldHeight = MapHeight * PTS;
+	constexpr float bossIntroDuration = 2.0f;
+	constexpr float bossIntroPanSeconds = 0.5f;
 
 	bool IsEffectPosition(float x, float y)
 	{
@@ -68,6 +70,11 @@ void PlayState::update()
 		view.interpolation = alpha;
 		view.update();
 	}
+	if (bossIntroTime >= 0.0f) {
+		bossIntroTime += static_cast<float>(frame_time);
+		if (bossIntroTime >= bossIntroDuration)
+			bossIntroTime = -1.0f;
+	}
 	UpdateCamera();
 }
 
@@ -87,11 +94,25 @@ void PlayState::UpdateCamera()
 	}
 	if (target)
 		camPos = target->renderPosition;
+	if (bossIntroTime >= 0.0f && bossView.snapshot.active) {
+		const float ramp = (std::min)(bossIntroTime, bossIntroDuration - bossIntroTime);
+		const float t = std::clamp(ramp / bossIntroPanSeconds, 0.0f, 1.0f);
+		const float blend = t * t * (3.0f - 2.0f * t);
+		const auto spawn = GameData::PlayerSpawns[3];
+		const auto origin = target ? target->renderPosition : Vector2D<float>(spawn.x, spawn.y);
+		camPos = origin * (1.0f - blend) + bossView.renderPosition * blend;
+	}
 }
 
 void PlayState::handle_events()
 {
-	SampleInput();
+	if (bossIntroTime >= 0.0f) {
+		input.keys = {};
+		input.weapon = WEAPON_KEEP;
+		interactPending = false;
+	} else {
+		SampleInput();
+	}
 	SendInput();
 }
 
@@ -180,8 +201,23 @@ void PlayState::draw()
 	DeleteObject(worldBitmap);
 	DeleteDC(worldDC);
 
-	if (localPlayerId >= 0 && localPlayerId < MAX_PLAYERS && playerViews[localPlayerId].snapshot.used)
-		UI::getInstance()->draw(mDC, playerViews[localPlayerId].snapshot);
+	if (bossIntroTime >= 0.0f) {
+		const float slide = std::clamp((bossIntroTime - 0.25f) / 0.35f, 0.0f, 1.0f);
+		if (slide > 0.0f && !bossIntroArt.IsNull()) {
+			const int artHeight = MulDiv(width, bossIntroArt.GetHeight(), bossIntroArt.GetWidth());
+			const int x = screen.left + static_cast<int>(width * (1.0f - slide));
+			const int y = screen.top + (height - artHeight) / 2;
+			const float fade = std::clamp((bossIntroDuration - bossIntroTime) / 0.3f, 0.0f, 1.0f);
+			bossIntroArt.AlphaBlend(mDC, x, y, width, artHeight, 0, 0,
+				bossIntroArt.GetWidth(), bossIntroArt.GetHeight(), static_cast<BYTE>(fade * 255));
+		}
+		return;
+	}
+
+	if (localPlayerId >= 0 && localPlayerId < MAX_PLAYERS)
+		UI::getInstance()->draw(mDC, playerViews[localPlayerId].snapshot, bossView.snapshot);
+	else if (bossView.snapshot.active)
+		UI::getInstance()->draw(mDC, PlayerSnap{}, bossView.snapshot);
 	if (PtInRect(&screen, mPoint) && !cursor.IsNull())
 		cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
 }
@@ -509,6 +545,12 @@ void PlayState::OnStageLoad(const S2C_STAGE_LOAD_PACKET& packet)
 	hasSnapshot = false;
 	const auto spawn = GameData::PlayerSpawns[stage - 1];
 	camPos = { spawn.x, spawn.y };
+	bossIntroTime = stage == 4 ? 0.0f : -1.0f;
+	if (stage == 4) {
+		if (bossIntroArt.IsNull())
+			bossIntroArt.Load(L"resources/cutScene.png");
+		SoundManager::getInstance()->play(BOSSSCENE);
+	}
 }
 
 void PlayState::OnGameEnd(const S2C_GAME_END_PACKET& packet)

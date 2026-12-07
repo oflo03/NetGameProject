@@ -68,20 +68,43 @@ void UI::draw(HDC mDC)
 		swprintf_s(ammoText, 8, L" ∞ / ∞ ");
 	DrawText(mDC, ammoText, 7, &ammoTextBox, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 	if (LevelManager::getInstance()->GetStage() == 4) {
-		if (Boss::getInstance()->getHP() > 0) {
-			float decreased = 1.0f - (float)Boss::getInstance()->getHP() / BOSSHP;
-			int srclenth = (decreased * (bossHp.GetWidth() - 2)) / 2;
-			int destlenth = (decreased * (monitorSize.x - 600)) / 2;
-			bossHp.Draw(mDC, 300 + destlenth, monitorSize.y - 150, monitorSize.x - 600 - destlenth * 2, 140, srclenth, 0, bossHp.GetWidth() - srclenth * 2, bossHp.GetHeight());
-			bossHpFrame.Draw(mDC, 300, monitorSize.y - 150, monitorSize.x - 600, 140, 0, 0, bossHpFrame.GetWidth(), bossHp.GetHeight());
-			bossHpFrame2.Draw(mDC, 300, monitorSize.y - 150, monitorSize.x - 600, 140, 0, 0, bossHpFrame.GetWidth(), bossHp.GetHeight());
-		}
+		const int bossHealth = Boss::getInstance()->getHP();
+		if (bossHealth > 0)
+			DrawBossHealth(mDC, bossHealth);
 	}
 	cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
 }
 
-void UI::draw(HDC mDC, const PlayerSnap& player)
+void UI::DrawBossHealth(HDC mDC, int hp)
 {
+	const int viewportWidth = screen.right - screen.left;
+	const int viewportHeight = screen.bottom - screen.top;
+	const int width = MulDiv(viewportWidth, 1320, 1920);
+	const int height = MulDiv(viewportHeight, 140, 1080);
+	if (width <= 0 || height <= 0)
+		return;
+
+	const int x = screen.left + (viewportWidth - width) / 2;
+	const int y = screen.bottom - MulDiv(viewportHeight, 150, 1080);
+	const int health = std::clamp(hp, 0, GameData::BossHp);
+	if (health > 0 && !bossHp.IsNull()) {
+		const int spriteWidth = bossHp.GetWidth();
+		const int fillWidth = (std::max)(1, MulDiv(width, health, GameData::BossHp));
+		const int fillSource = (std::max)(1, MulDiv(spriteWidth, health, GameData::BossHp));
+		bossHp.Draw(mDC, x + (width - fillWidth) / 2, y, fillWidth, height,
+			(spriteWidth - fillSource) / 2, 0, fillSource, bossHp.GetHeight());
+	}
+	if (!bossHpFrame.IsNull())
+		bossHpFrame.Draw(mDC, x, y, width, height);
+	if (!bossHpFrame2.IsNull())
+		bossHpFrame2.Draw(mDC, x, y, width, height);
+}
+
+void UI::draw(HDC mDC, const PlayerSnap& player, const BossSnap& boss)
+{
+	if (boss.active)
+		DrawBossHealth(mDC, boss.hp);
+
 	const int width = screen.right - screen.left;
 	const int size = (std::min)(HeartSize, width / 14);
 	if (!player.used || size <= 0)

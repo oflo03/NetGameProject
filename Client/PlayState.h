@@ -30,6 +30,8 @@ private:
 	bool hasSnapshot = false;
 	bool portalVisible = false;
 	UINT8 stage = 0;
+	float bossIntroTime = -1.0f;
+	CImage bossIntroArt;
 	UINT32 snapshotTick = 0;
 	ULONGLONG snapshotReceivedAt = 0;
 
