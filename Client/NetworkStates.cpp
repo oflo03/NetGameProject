@@ -70,13 +70,12 @@ namespace {
 		DrawLine(L"Enter 확인   Esc 메뉴로", TextFont(), gray, top + 280, 60);
 		cursor.Draw(mDC, mPoint.x - 20, mPoint.y - 30, 40, 40);
 	}
+}
 
-	// 연결을 끊고 메뉴로 (change_state가 현재 화면을 지우므로 호출 뒤 멤버를 건드리지 않는다)
-	void BackToMenu()
-	{
-		NetworkManager::getInstance()->Disconnect();
-		change_state(new MenuState);
-	}
+void BackToMenu()
+{
+	NetworkManager::getInstance()->Disconnect();
+	change_state(new MenuState);
 }
 
 // ---- ConnectState ----
@@ -216,6 +215,7 @@ void LoginState::draw()
 
 LobbyState::LobbyState()
 {
+	GetAsyncKeyState(VK_ESCAPE);	// 결과 화면에서 누른 Esc 기록이 남아 있으면 바로 메뉴로 나가지므로 비운다
 	background.Load(backgroundImage);
 	charImage[CHAR_MARIN].Load(L"resources/marin_front.png");
 	charImage[CHAR_KNIGHT].Load(L"resources/knight_front.png");

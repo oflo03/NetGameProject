@@ -5,6 +5,7 @@
 #include "EntityView.h"
 #include "Effect.h"
 #include <array>
+#include <string>
 #include <unordered_map>
 
 // 서버 상태를 표시하는 온라인 플레이 화면
@@ -12,8 +13,10 @@ class PlayState : public GameState
 {
 public:
 	explicit PlayState(int localPlayerId = -1, const S2C_ROOM_INFO_PACKET& roomInfo = {});
+	~PlayState() override;
 	void update() override;
 	void handle_events() override;
+	void on_char(wchar_t ch) override;
 	void draw() override;
 	void process_packet(const PacketHeader* packet) override;
 
@@ -32,6 +35,10 @@ private:
 	UINT8 stage = 0;
 	float bossIntroTime = -1.0f;
 	CImage bossIntroArt;
+	float bossDeathTime = -1.0f;
+	std::wstring notice;	// 다른 플레이어가 나갔다는 안내
+	ULONGLONG noticeUntil = 0;
+	bool confirmLeave = false;	// Esc로 연 나가기 확인
 	UINT32 snapshotTick = 0;
 	ULONGLONG snapshotReceivedAt = 0;
 
@@ -56,6 +63,7 @@ private:
 	void OnPortal(const S2C_PORTAL_PACKET& packet);
 	void OnStageLoad(const S2C_STAGE_LOAD_PACKET& packet);
 	void OnGameEnd(const S2C_GAME_END_PACKET& packet);
+	void OnPlayerLeft(const S2C_PLAYER_LEFT_PACKET& packet);
 
 	void SampleInput();
 	Vector2D<float> ScreenToWorld(POINT point) const;
