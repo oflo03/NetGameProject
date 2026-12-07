@@ -122,17 +122,21 @@ void World::Tick(float deltaTime)
 	if (CheckGameEnd())
 		return;
 	++tick;
-	UpdatePlayers(deltaTime);
-	UpdateBullets(deltaTime);
-	ResolveCollisions();
-	for (auto& player : players)
-		if (player.used && player.swordPending && player.swordTime <= 0)
-			SwordSlash(player);
-	// [S10] 벽에 막힌 최종 위치에서 발사하고 다음 틱부터 총알을 이동한다.
-	for (auto& player : players)
-		if (player.used && player.attackRequested)
-			player.TryFire(*this);
-	UpdateEnemies(deltaTime);
+	// 보스 처치 후에는 전투를 멈추고 사망 연출과 스냅샷만 진행한다.
+	if (!boss || boss->hp > 0) {
+		UpdatePlayers(deltaTime);
+		UpdateBullets(deltaTime);
+		ResolveCollisions();
+		for (auto& player : players)
+			if (player.used && player.swordPending && player.swordTime <= 0)
+				SwordSlash(player);
+		// [S10] 벽에 막힌 최종 위치에서 발사하고 다음 틱부터 총알을 이동한다.
+		for (auto& player : players)
+			if (player.used && player.attackRequested)
+				player.TryFire(*this);
+		if (!boss || boss->hp > 0)
+			UpdateEnemies(deltaTime);
+	}
 	if (boss && boss->active)
 		boss->Update(deltaTime, *this);
 	UpdateStage();
@@ -848,7 +852,8 @@ bool World::CheckGameEnd()
 	const bool hasSurvivor = std::any_of(players.begin(), players.end(), [](const auto& player) {
 		return player.used && player.hp > 0;
 	});
-	const bool cleared = stage == 4 && boss && boss->hp <= 0;
+	// 사망 FSM이 끝나 보스가 비활성화된 뒤 클리어한다.
+	const bool cleared = stage == 4 && boss && boss->hp <= 0 && !boss->active;
 	if (hasSurvivor && !cleared)
 		return false;
 	finished = true;
