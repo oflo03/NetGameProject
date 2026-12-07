@@ -127,6 +127,7 @@ namespace GameData
 	inline constexpr float EnemySpawnSeconds = 2.0f;
 	inline constexpr float BatDetectionRange = 600.0f;
 	inline constexpr float BatFuseSeconds = 0.5f;
+	inline constexpr float BatKnockback = 10.0f;
 	inline constexpr float BansheeWindupSeconds = 0.4f;
 	inline constexpr int ContactDamage = 5;
 	// Client/Effect.h의 CEffect 값

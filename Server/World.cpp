@@ -236,6 +236,13 @@ void World::ResolveCollisions()
 				resolved.y = vertical.y;
 		}
 		player.pos = resolved;
+		// 원작처럼 보스 몸에 닿으면 피격되고 구르기·무적 중에도 지나가지 못한다. 겹쳤을 때 빠져나오는 이동은 막지 않는다.
+		if (boss && boss->active && boss->hp > 0 &&
+			CollisionCheck::RectCircle(player.pos, player.size, boss->pos, { boss->radius, boss->radius })) {
+			DamagePlayer(player, GameData::ContactDamage);
+			if ((player.pos - boss->pos).GetLenth() < (player.lastPos - boss->pos).GetLenth())
+				player.pos = player.lastPos;
+		}
 	}
 	// [S10] 총알 경로를 4픽셀 이하로 나눠 벽과 작은 대상을 검사한다.
 	for (auto& bullet : bullets) {
@@ -280,6 +287,9 @@ void World::ResolveCollisions()
 			for (auto& enemy : enemies)
 				if (enemy->active && enemy->hp > 0 && CollisionCheck::CircleRect(bullet->pos, blastSize, enemy->pos, enemy->size))
 					DamageEnemy(*enemy, GameData::RocketBlastDamage);
+			if (boss && boss->active && boss->hp > 0 &&
+				CollisionCheck::CircleRect(bullet->pos, blastSize, boss->pos, { boss->radius, boss->radius }))
+				boss->hp = static_cast<std::int16_t>(std::max(0, boss->hp - GameData::RocketBlastDamage));
 		}
 		S2C_BULLET_REMOVE_PACKET packet{};
 		packet.size = sizeof(packet);
@@ -585,6 +595,17 @@ void World::DamageEnemy(ServerEnemy& enemy, int damage)
 		enemy.state = enemy.type == GameData::EnemyKind::Bat ? 0 : 2;
 		enemy.hurtTime = enemy.type == GameData::EnemyKind::Bat ? 0.0f :
 			enemy.type == GameData::EnemyKind::Bombshe ? 0.125f : 1.0f / 3.0f;
+		const auto* target = FindNearestPlayer(enemy.pos);
+		if (enemy.type == GameData::EnemyKind::Bat && target) {
+			// 원작처럼 플레이어 반대쪽으로 가로 먼저, 막히면 세로로 밀려난다.
+			const auto offset = enemy.pos - target->pos;
+			const float length = std::hypot(offset.x, offset.y);
+			const auto push = length > 0 ? offset / length * GameData::BatKnockback : Vector2D<float>();
+			if (!IsPlayerBlocked(map, enemy.pos + Vector2D<float>(push.x, 0), enemy.size))
+				enemy.pos.x += push.x;
+			else if (!IsPlayerBlocked(map, enemy.pos + Vector2D<float>(0, push.y), enemy.size))
+				enemy.pos.y += push.y;
+		}
 		return;
 	}
 	enemy.state = enemy.type == GameData::EnemyKind::Bat ? 1 : 3;
