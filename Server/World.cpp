@@ -641,12 +641,21 @@ void World::FinishEnemyDeath(ServerEnemy& enemy)
 
 void World::SpawnWave()
 {
-	// [S12] World::SpawnWave: 같은 웨이브를 중복 생성하지 않는다.
-	if (stage < 1 || stage > 3 || phase < 1 || phase > 3 ||
-		(spawnedStage == stage && spawnedPhase == phase))
-		return;
+	// [S12] World::SpawnWave: 일반 웨이브와 보스 소환을 한 번씩 생성한다.
+	std::span<const GameData::EnemySpawn> wave;
+	if (stage == 4) {
+		if (!boss || !boss->active || boss->hp <= 0 || boss->pattern != BOSS_SUMMON || boss->attackStarted)
+			return;
+		// 정원 부족으로 건너뛴 경우에도 이번 소환은 다시 시도하지 않는다.
+		boss->attackStarted = true;
+		wave = GameData::BossSummons;
+	} else {
+		if (stage < 1 || stage > 3 || phase < 1 || phase > 3 ||
+			(spawnedStage == stage && spawnedPhase == phase))
+			return;
+		wave = GameData::StageWaves[stage - 1][phase - 1];
+	}
 	std::erase_if(enemies, [](const auto& enemy) { return !enemy->active; });
-	const auto wave = GameData::StageWaves[stage - 1][phase - 1];
 	const auto activeCount = std::count_if(enemies.begin(), enemies.end(), [](const auto& enemy) { return enemy->active; });
 	if (activeCount + wave.size() > MAX_ENEMIES)
 		return;
@@ -685,8 +694,10 @@ void World::SpawnWave()
 		packet.y = spawn.position.y;
 		PushEvent(&packet, sizeof(packet));
 	}
-	spawnedStage = stage;
-	spawnedPhase = phase;
+	if (stage != 4) {
+		spawnedStage = stage;
+		spawnedPhase = phase;
+	}
 }
 
 void World::UpdateStage()

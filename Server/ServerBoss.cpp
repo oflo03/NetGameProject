@@ -3,10 +3,11 @@
 #include "GameData.h"
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 void ServerBoss::Update(float deltaTime, World& world)
 {
-	// [S11] ServerBoss::Update: 대기와 패턴 A~D를 초 단위 FSM으로 실행한다.
+	// [S11] ServerBoss::Update: 대기, 패턴 A~D, 잡몹 소환을 실행한다.
 	if (!active || hp <= 0 || !std::isfinite(deltaTime) || deltaTime <= 0)
 		return;
 	const auto* target = world.FindNearestPlayer(pos);
@@ -67,6 +68,8 @@ void ServerBoss::Update(float deltaTime, World& world)
 	};
 	if (!initialized) {
 		initialized = true;
+		if (remainingPatterns.empty())
+			remainingPatterns = { BOSS_D, BOSS_C, BOSS_B, BOSS_A };
 		enter(BOSS_IDLE);
 	}
 
@@ -78,7 +81,8 @@ void ServerBoss::Update(float deltaTime, World& world)
 		case BOSS_IDLE: duration = idleSeconds; break;
 		case BOSS_A:
 		case BOSS_C:
-		case BOSS_D: duration = patternSeconds; break;
+		case BOSS_D:
+		case BOSS_SUMMON: duration = patternSeconds; break;
 		case BOSS_B: duration = patternBSeconds; break;
 		default: return;
 		}
@@ -192,16 +196,28 @@ void ServerBoss::Update(float deltaTime, World& world)
 			}
 			break;
 		}
+		case BOSS_SUMMON:
+			if (!attackStarted && patternTime >= 50 * originalTick)
+				world.SpawnWave();
+			break;
 		}
 		if (patternTime >= duration) {
 			if (pattern == BOSS_IDLE) {
 				if (remainingPatterns.empty())
+					enter(BOSS_SUMMON);
+				else {
+					const auto next = remainingPatterns.back();
+					remainingPatterns.pop_back();
+					enter(next);
+				}
+			} else {
+				if (pattern == BOSS_SUMMON) {
 					remainingPatterns = { BOSS_D, BOSS_C, BOSS_B, BOSS_A };
-				const auto next = remainingPatterns.back();
-				remainingPatterns.pop_back();
-				enter(next);
-			} else
+					static thread_local std::mt19937 random(std::random_device{}());
+					std::shuffle(remainingPatterns.begin(), remainingPatterns.end(), random);
+				}
 				enter(BOSS_IDLE);
+			}
 		}
 	}
 }
