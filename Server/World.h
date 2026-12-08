@@ -35,6 +35,7 @@ private:
 	int phase = 0;
 	std::uint32_t tick = 0;
 	bool finished = false;
+	bool debugInvulnerable = false;
 	std::uint16_t nextBulletId = 0;
 	std::uint16_t nextEnemyId = 0;
 	std::uint16_t nextDropId = 0;
@@ -66,6 +67,7 @@ public:
 	void UpdateStage();
 	bool LoadStage(int nextStage, bool spawnNearBoss = false);
 	bool DebugEnterBossStage();
+	bool ToggleDebugInvulnerability();
 	bool CheckGameEnd();		// 게임 종료가 판정되면 true
 	void RemoveLeftPlayers();
 	void PushEvent(const void* packet, int size);	// Protocol.h에 정의된 이벤트 패킷

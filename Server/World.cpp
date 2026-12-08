@@ -435,7 +435,8 @@ void World::SwordSlash(ServerPlayer& player)
 void World::DamagePlayer(ServerPlayer& player, int damage)
 {
 	// [S10] World::DamagePlayer: 원작 체력은 피해량과 관계없이 한 칸씩 감소한다.
-	if (!player.used || player.hp <= 0 || damage <= 0 || player.rollTime > 0 || player.invulnerableTime > 0)
+	if (debugInvulnerable || !player.used || player.hp <= 0 || damage <= 0 ||
+		player.rollTime > 0 || player.invulnerableTime > 0)
 		return;
 	--player.hp;
 	player.state = player.hp > 0 ? GameData::PLAYER_DAMAGED : GameData::PLAYER_DEAD;
@@ -771,6 +772,12 @@ void World::UpdateStage()
 bool World::DebugEnterBossStage()
 {
 	return stage >= 1 && stage < 4 && LoadStage(4, true);
+}
+
+bool World::ToggleDebugInvulnerability()
+{
+	debugInvulnerable = !debugInvulnerable;
+	return debugInvulnerable;
 }
 
 bool World::LoadStage(int nextStage, bool spawnNearBoss)

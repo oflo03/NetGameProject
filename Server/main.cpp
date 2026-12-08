@@ -133,7 +133,7 @@ int main(int argc, char* argv[])
 	SetConsoleCtrlHandler(OnConsoleCtrl, TRUE);
 
 	if (debugMode)
-		printf("디버그 모드: 게임 시작 후 서버 콘솔에서 B를 누르면 보스 앞으로 이동\n");
+		std::puts("디버그 모드: 게임 시작 후 서버 콘솔에서 B=보스 앞으로 이동, I=플레이어 무적 켜기/끄기");
 	std::thread logicThread(LogicThreadMain, debugMode);
 	AcceptLoop();
 

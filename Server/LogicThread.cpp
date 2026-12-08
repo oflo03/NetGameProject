@@ -23,6 +23,11 @@ void LogicThreadMain(bool debugMode)
 					std::puts("디버그: 보스 스테이지로 이동");
 				else
 					std::puts("디버그: 진행 중인 1~3스테이지에서 사용할 수 있습니다.");
+			} else if (key == 'i' || key == 'I') {
+				if (world)
+					std::puts(world->ToggleDebugInvulnerability() ? "디버그: 플레이어 무적 켜짐" : "디버그: 플레이어 무적 꺼짐");
+				else
+					std::puts("디버그: 게임을 시작한 뒤 무적을 켤 수 있습니다.");
 			}
 		}
 		if (!world)
