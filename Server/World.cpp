@@ -768,7 +768,12 @@ void World::UpdateStage()
 		LoadStage(stage + 1);
 }
 
-bool World::LoadStage(int nextStage)
+bool World::DebugEnterBossStage()
+{
+	return stage >= 1 && stage < 4 && LoadStage(4, true);
+}
+
+bool World::LoadStage(int nextStage, bool spawnNearBoss)
 {
 	// [S12] World::LoadStage: 맵·배치를 먼저 준비해 실패 시 현재 월드를 유지한다.
 	if (finished || nextStage < 1 || nextStage > 4)
@@ -783,7 +788,9 @@ bool World::LoadStage(int nextStage)
 		auto& player = loadedPlayers[id];
 		if (!player.used)
 			continue;
-		const auto spawn = GameData::PlayerSpawns[nextStage - 1];
+		const auto spawn = spawnNearBoss && nextStage == 4
+			? GameData::MapPosition{ GameData::BossSpawn.x - GameData::PlayerSpawnSpacing, GameData::BossSpawn.y + 165.0f }
+			: GameData::PlayerSpawns[nextStage - 1];
 		const Vector2D<float> desired(spawn.x + id * GameData::PlayerSpawnSpacing, spawn.y);
 		auto safe = [&](Vector2D<float> pos) {
 			if (IsPlayerBlocked(loadedMap, pos, player.size))

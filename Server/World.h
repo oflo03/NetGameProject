@@ -64,7 +64,8 @@ public:
 	void DamageEnemy(ServerEnemy& enemy, int damage);
 	void SpawnWave();
 	void UpdateStage();
-	bool LoadStage(int nextStage);
+	bool LoadStage(int nextStage, bool spawnNearBoss = false);
+	bool DebugEnterBossStage();
 	bool CheckGameEnd();		// 게임 종료가 판정되면 true
 	void RemoveLeftPlayers();
 	void PushEvent(const void* packet, int size);	// Protocol.h에 정의된 이벤트 패킷

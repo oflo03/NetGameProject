@@ -1,17 +1,30 @@
 #include "LogicThread.h"
 #include <chrono>
+#include <conio.h>
+#include <cstdio>
 #include <thread>
 #include "World.h"
 #include "ClientThread.h"
 #include "GameData.h"
 
-void LogicThreadMain()
+void LogicThreadMain(bool debugMode)
 {
 	// [S9] LogicThreadMain: 시작 대기 후 33ms 고정 틱 실행
 	constexpr auto tickInterval = std::chrono::milliseconds(GameData::LogicIntervalMs);
 	std::unique_ptr<World> world;
 	auto nextTick = std::chrono::steady_clock::now();
 	while (serverRunning) {
+		if (debugMode && _kbhit()) {
+			const int key = _getch();
+			if (key == 0 || key == 0xe0)
+				_getch();
+			else if (key == 'b' || key == 'B') {
+				if (world && world->DebugEnterBossStage())
+					std::puts("디버그: 보스 스테이지로 이동");
+				else
+					std::puts("디버그: 진행 중인 1~3스테이지에서 사용할 수 있습니다.");
+			}
+		}
 		if (!world)
 			world = StartGame();
 		else {
