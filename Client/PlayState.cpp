@@ -556,12 +556,13 @@ void PlayState::OnEffect(const S2C_EFFECT_PACKET& packet)
 
 	const auto type = static_cast<CEffect>(packet.type);
 	AddEffect(type, { packet.x, packet.y });
-	switch (type) {
-	case PATTERNA: SoundManager::getInstance()->play(BOSSLAZOR); break;
-	case PATTERNB: SoundManager::getInstance()->play(BOSSLIGHTNING); break;
-	case PATTERND: SoundManager::getInstance()->play(BOSSCHARGING); break;
-	default: break;
-	}
+	// 낙뢰는 플레이어마다 하나씩 같이 오므로 소리는 한 번만 낸다
+	static ULONGLONG lastSound = 0;
+	const auto now = GetTickCount64();
+	if ((type != PATTERNA && type != PATTERNB && type != PATTERND) || now - lastSound < 100)
+		return;
+	lastSound = now;
+	SoundManager::getInstance()->play(type == PATTERNA ? BOSSLAZOR : type == PATTERNB ? BOSSLIGHTNING : BOSSCHARGING);
 }
 
 void PlayState::OnBoss(const S2C_BOSS_PACKET& packet)
