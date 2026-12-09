@@ -2,6 +2,7 @@
 #include <WS2tcpip.h>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include "ClientThread.h"
@@ -131,14 +132,17 @@ void AcceptLoop()
 	}
 }
 
-int main()
+int main(int argc, char* argv[])
 {
 	SetConsoleOutputCP(CP_UTF8);
+	const bool debugMode = argc > 1 && std::strcmp(argv[1], "--debug") == 0;
 	if (!InitServer())
 		return 1;
 	SetConsoleCtrlHandler(OnConsoleCtrl, TRUE);
 
-	std::thread logicThread(LogicThreadMain);
+	if (debugMode)
+		std::puts("디버그 모드: 게임 시작 후 서버 콘솔에서 B=보스 앞으로 이동, I=플레이어 무적 켜기/끄기");
+	std::thread logicThread(LogicThreadMain, debugMode);
 	AcceptLoop();
 
 	// 종료 순서: 게임 로직 스레드 → 클라이언트 스레드 → 소켓 정리
