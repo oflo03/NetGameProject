@@ -558,7 +558,9 @@ void World::UpdateEnemies(float deltaTime)
 				continue;
 			DamagePlayer(player, GameData::ContactDamage);
 			enemy.pos = enemy.lastPos;
-			if (!IsPlayerBlocked(map, player.lastPos, player.size))
+			// 겹쳤을 때 빠져나오는 이동은 막지 않는다.
+			if ((player.pos - enemy.pos).GetLenth() < (player.lastPos - enemy.pos).GetLenth() &&
+				!IsPlayerBlocked(map, player.lastPos, player.size))
 				player.pos = player.lastPos;
 		}
 	}
