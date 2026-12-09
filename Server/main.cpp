@@ -1,4 +1,5 @@
 #include <WinSock2.h>
+#include <WS2tcpip.h>
 #include <atomic>
 #include <cstdio>
 #include <mutex>
@@ -97,6 +98,13 @@ void OnAccept(SOCKET sock)
 	BOOL noDelay = TRUE;	// 작은 패킷을 모아 두지 않고 바로 보냄 (Nagle 끔)
 	ioctlsocket(sock, FIONBIO, &nonBlocking);
 	setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&noDelay, sizeof(noDelay));
+
+	// 랜선이 빠지는 등 종료 신호 없이 사라진 상대를 약 15초 뒤 끊음 (5초 조용하면 1초 간격으로 확인)
+	BOOL keepAlive = TRUE;
+	DWORD idleSeconds = 5, intervalSeconds = 1;
+	setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, (const char*)&keepAlive, sizeof(keepAlive));
+	setsockopt(sock, IPPROTO_TCP, TCP_KEEPIDLE, (const char*)&idleSeconds, sizeof(idleSeconds));
+	setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, (const char*)&intervalSeconds, sizeof(intervalSeconds));
 
 	Session* s = RegisterSession(sock);
 	if (s == nullptr) {

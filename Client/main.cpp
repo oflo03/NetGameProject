@@ -1,7 +1,12 @@
 #include "Common.h"
 #include "Framework.h"
 #include "NetworkManager.h"
+#include "NetworkStates.h"
+#include "PlayState.h"
 #include "Scenes.h"
+#include <imm.h>
+
+#pragma comment(lib, "imm32.lib")
 
 namespace {
 	constexpr int gameWidth = 1920;
@@ -92,15 +97,34 @@ void GameTick(HWND hWnd)
 	network->RecvAll();
 	network->ProcessPackets();
 
+	// 뒤에 있는 창은 마우스와 키를 읽지 않는다
+	static bool wasActive = false;
+	const bool active = GetForegroundWindow() == hWnd;
+	if (active && !wasActive) {	// 다른 창에서 누른 기록을 비운다
+		GetAsyncKeyState(VK_ESCAPE);
+		GetAsyncKeyState(VK_LBUTTON);
+	}
+	wasActive = active;
+
 	POINT cursorPos{};
 	RECT client{};
-	if (GetCursorPos(&cursorPos) && ScreenToClient(hWnd, &cursorPos) && GetClientRect(hWnd, &client))
+	if (active && GetCursorPos(&cursorPos) && ScreenToClient(hWnd, &cursorPos) && GetClientRect(hWnd, &client))
 		mPoint = GameCursor(cursorPos, GameViewport(client));
 	frame_time = GetFrameTime();
-	stateStack.back()->handle_events();
+	// PlayState는 뒤에 있을 때도 빈 입력을 보내야 캐릭터가 멈춘다
+	if (active || dynamic_cast<PlayState*>(stateStack.back()))
+		stateStack.back()->handle_events();
 	stateStack.back()->update();
 
 	network->FlushSend();
+
+	// 한글 입력은 닉네임 화면에서만 켠다 (게임 중 글자 조합 창이 뜨거나 Esc가 막히지 않게)
+	static bool imeOn = true;
+	const bool needIme = dynamic_cast<LoginState*>(stateStack.back()) != nullptr;
+	if (imeOn != needIme) {
+		imeOn = needIme;
+		ImmAssociateContextEx(hWnd, nullptr, needIme ? IACE_DEFAULT : 0);
+	}
 
 	InvalidateRect(hWnd, NULL, false);
 }

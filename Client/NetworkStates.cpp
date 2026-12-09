@@ -12,6 +12,9 @@ namespace {
 	constexpr COLORREF yellow = RGB(255, 186, 0);	// 메뉴 강조색
 	constexpr COLORREF gray = RGB(160, 160, 160);
 
+	// 마지막으로 접속에 성공한 서버 IP. 클라이언트를 끄기 전까지 입력 칸에 미리 채운다.
+	std::string lastServerIp = "127.0.0.1";
+
 	HFONT TitleFont()
 	{
 		static HFONT font = MakeFont(60, L"Romulus");
@@ -80,7 +83,7 @@ void BackToMenu()
 
 // ---- ConnectState ----
 
-ConnectState::ConnectState() : serverIp("127.0.0.1")
+ConnectState::ConnectState() : serverIp(lastServerIp)
 {
 	background.Load(backgroundImage);
 }
@@ -111,6 +114,7 @@ void ConnectState::update()
 		return;
 	switch (NetworkManager::getInstance()->CheckConnect()) {
 	case NetworkManager::ConnectionState::CS_CONNECTED:
+		lastServerIp = serverIp;
 		change_state(new LoginState);
 		return;
 	case NetworkManager::ConnectionState::CS_FAILED:

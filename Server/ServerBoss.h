@@ -24,7 +24,7 @@ public:
 	float attackCooldown = 0;	// 패턴 A·C·D의 다음 조준·발사 시각 (초)
 	bool attackStarted = false;
 	std::uint8_t attackHand = 1;	// 패턴 C는 원작처럼 오른손부터 교대
-	Vector2D<float> attackPos;	// 조준·낙뢰 위치
+	std::vector<Vector2D<float>> strikePositions;	// 경고한 낙뢰 위치 (살아 있는 플레이어마다 하나)
 	bool initialized = false;	// 첫 틱에 손 위치와 대기 패턴 초기화
 
 	void Update(float deltaTime, World& world);
