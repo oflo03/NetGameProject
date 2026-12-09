@@ -21,9 +21,10 @@ namespace {
 	constexpr float bossIntroDuration = 2.0f;
 	constexpr float bossIntroPanSeconds = 0.5f;
 
+	// 낙뢰 경고와 회전 탄막은 맵 밖에서 시작하므로 맵 높이만큼 여유를 둔다
 	bool IsEffectPosition(float x, float y)
 	{
-		return x >= -PTS && x <= worldWidth + PTS && y >= -PTS && y <= worldHeight + PTS;
+		return x >= -worldHeight && x <= worldWidth + worldHeight && y >= -worldHeight && y <= worldHeight * 2;
 	}
 
 	// 화면 가로 가운데 한 줄 (밝은 맵 위에서도 보이게 그림자)
@@ -458,7 +459,7 @@ void PlayState::OnBulletRemove(const S2C_BULLET_REMOVE_PACKET& packet)
 	if (!packet.hit)
 		return;
 	constexpr CEffect hits[] = { PISTOLBULLET, RIFLEBULLET, SHOTGUNBULLET, ENEMYBULLET, BOUNCEBULLET,
-		PATTERNA, PATTERNB, PATTERNA, PATTERNB, EXPLOSION };
+		PATTERNA, ENEMYBULLET, PATTERNA, BOUNCEBULLET, EXPLOSION };
 	AddEffect(hits[type], { packet.x, packet.y });
 }
 
@@ -488,6 +489,11 @@ void PlayState::OnEnemyDead(const S2C_ENEMY_DEAD_PACKET& packet)
 	const auto it = enemyViews.find(packet.id);
 	if (it == enemyViews.end() || !it->second.hasType || it->second.dying)
 		return;
+	// 자폭하는 박쥐는 터지기 전에 사망 동작을 보였으므로 폭발과 함께 지운다
+	if (it->second.type == ENEMY_BAT && it->second.snapshot.state != STATE_IDLE) {
+		enemyViews.erase(it);
+		return;
+	}
 	it->second.dying = true;
 	it->second.spawnTime = 0.0f;
 	it->second.animationState = -1;
@@ -685,10 +691,13 @@ Vector2D<float> PlayState::ScreenToWorld(POINT point) const
 
 void PlayState::SendInput()
 {
+	constexpr ULONGLONG interval = GameData::LogicIntervalMs;
 	const auto now = GetTickCount64();
-	if (now - lastInputSend < 33)
+	const auto elapsed = now - lastInputSend;
+	if (elapsed < interval)
 		return;
-	lastInputSend = now;
+	// 화면 타이머가 늦은 만큼 다음 전송을 당겨 평균 간격을 맞춘다
+	lastInputSend = elapsed < interval * 2 ? lastInputSend + interval : now;
 
 	auto* network = NetworkManager::getInstance();
 	network->Send(&input, sizeof(input));

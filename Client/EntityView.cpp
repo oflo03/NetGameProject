@@ -113,6 +113,24 @@ namespace {
 		}
 	};
 
+	// 플레이어와 적이 같은 무기 그림을 쓴다
+	Weapon& GetWeaponView(int type)
+	{
+		static Sword sword;
+		static Pistol pistol;
+		static Rifle rifle;
+		static Shotgun shotgun;
+		static Rocket rocket;
+		Weapon* const weapons[] = { &sword, &pistol, &rifle, &shotgun, &rocket };
+		return *weapons[type];
+	}
+
+	void DrawWeapon(HDC dc, int type, const Vector2D<float>& hand, float angle)
+	{
+		const float radians = angle * static_cast<float>(M_PI / 180.0);
+		GetWeaponView(type).draw_weapon(dc, hand, hand + Vector2D<float>(std::cos(radians), std::sin(radians)) * 100.0f);
+	}
+
 	struct DropSprites
 	{
 		CImage items[DROCKET + 1];
@@ -213,20 +231,13 @@ void PlayerView::draw(HDC dc)
 	const float weaponAngle = swinging ? swordSwingAngle : snapshot.angle;
 	const bool front = direction == FRONT || direction == FRONT_LEFT || direction == FRONT_RIGHT;
 	const auto drawHand = [&] {
-		static Sword sword;
-		static Pistol pistol;
-		static Rifle rifle;
-		static Shotgun shotgun;
-		static Rocket rocket;
-		Weapon* const weapons[] = { &sword, &pistol, &rifle, &shotgun, &rocket };
-		const float radians = weaponAngle * static_cast<float>(M_PI / 180.0);
 		const Vector2D<float> center(renderPosition.x + (std::abs(weaponAngle) < 90 ? 18 : -17),
 			renderPosition.y + 8);
 		if (swinging) {
-			sword.draw_swing(dc, center, weaponAngle, 1.0f - swordSwingTime / swordSwingDuration);
+			static_cast<Sword&>(GetWeaponView(WEAPON_SWORD)).draw_swing(dc, center, weaponAngle,
+				1.0f - swordSwingTime / swordSwingDuration);
 		} else if (snapshot.weapon < WEAPON_COUNT) {
-			const Vector2D<float> aim = center + Vector2D<float>(std::cos(radians), std::sin(radians)) * 100.0f;
-			weapons[snapshot.weapon]->draw_weapon(dc, center, aim);
+			DrawWeapon(dc, snapshot.weapon, center, weaponAngle);
 		}
 		if (!sprites.hand.IsNull()) {
 			const int handWidth = sprites.hand.GetWidth();
@@ -307,7 +318,22 @@ void EnemyView::draw(HDC dc)
 	const int x = static_cast<int>(renderPosition.x) - width;
 	const int y = static_cast<int>(renderPosition.y) - (spawnTime > 0 && !dying ? height : height * 2 - 20);
 	const int sourceX = std::clamp(static_cast<int>(frame), 0, animation->frame - 1) * width;
+	const bool armed = type <= ENEMY_SHOTGUNMAN && spawnTime <= 0 && !dying;
+	const bool back = snapshot.angle >= -120 && snapshot.angle <= -60;
+	const auto drawHand = [&] {
+		static const struct HandImage : CImage { HandImage() { Load(L"resources/enemy_pistol_hand.png"); } } hand;
+		const Vector2D<float> center(renderPosition.x + (std::abs(snapshot.angle) < 90 ? 18 : -17), renderPosition.y + 8);
+		DrawWeapon(dc, type + WEAPON_PISTOL, center, snapshot.angle);
+		if (!hand.IsNull())
+			hand.Draw(dc, static_cast<int>(center.x) - hand.GetWidth(), static_cast<int>(center.y) - hand.GetHeight(),
+				hand.GetWidth() * 2, hand.GetHeight() * 2);
+	};
+	// 뒤를 볼 때는 총이 몸에 가려진다
+	if (armed && back)
+		drawHand();
 	animation->resource.Draw(dc, x, y, width * 2, height * 2, sourceX, 0, width, height);
+	if (armed && !back)
+		drawHand();
 }
 
 void BossView::update()
